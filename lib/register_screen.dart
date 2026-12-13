@@ -54,10 +54,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
 
-    UserStore.registered[email] = RegisteredUser(
-      name: _nameCtrl.text.trim(),
-      phone: _phoneCtrl.text.trim(),
-      password: _passCtrl.text,
+    await UserStore.register(
+      email,
+      RegisteredUser(
+        name: _nameCtrl.text.trim(),
+        phone: _phoneCtrl.text.trim(),
+        password: _passCtrl.text,
+      ),
     );
 
     ScaffoldMessenger.of(context).showSnackBar(

@@ -66,7 +66,7 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
     await Future.delayed(const Duration(milliseconds: 800)); // fake network
     if (!mounted) return;
 
-    PointsStore.add(
+    await PointsStore.add(
       WaterPoint(
         id: 'user_${DateTime.now().millisecondsSinceEpoch}',
         name: _nameCtrl.text.trim(),

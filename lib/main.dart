@@ -7,7 +7,13 @@ import 'onboarding_screen.dart';
 import 'register_screen.dart';
 import 'store.dart';
 
-void main() => runApp(const CleanWaterApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await PointsStore.initialize();
+  await SavedStore.initialize();
+  await UserStore.initialize();
+  runApp(const CleanWaterApp());
+}
 
 class CleanWaterApp extends StatelessWidget {
   const CleanWaterApp({super.key});

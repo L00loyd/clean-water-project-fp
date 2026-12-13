@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -34,10 +36,8 @@ extension WaterPointTypeX on WaterPointType {
 }
 
 extension WaterStatusX on WaterStatus {
-  String get label =>
-      this == WaterStatus.working ? 'Working' : 'Needs repair';
-  Color get color =>
-      this == WaterStatus.working ? Colors.green : Colors.orange;
+  String get label => this == WaterStatus.working ? 'Working' : 'Needs repair';
+  Color get color => this == WaterStatus.working ? Colors.green : Colors.orange;
 }
 
 class WaterPoint {
@@ -52,6 +52,7 @@ class WaterPoint {
   final String waterQuality;
   final List<String> facilities;
   final String lastVerified;
+  final String? createdBy;
 
   const WaterPoint({
     required this.id,
@@ -65,7 +66,53 @@ class WaterPoint {
     required this.waterQuality,
     required this.facilities,
     required this.lastVerified,
+    this.createdBy,
   });
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'name': name,
+    'type': type.name,
+    'status': status.name,
+    'address': address,
+    'latitude': location.latitude,
+    'longitude': location.longitude,
+    'opening_hours': openingHours,
+    'description': description,
+    'water_quality': waterQuality,
+    'facilities': jsonEncode(facilities),
+    'last_verified': lastVerified,
+    'created_by': createdBy,
+  };
+
+  factory WaterPoint.fromMap(Map<String, Object?> map) {
+    final storedFacilities = map['facilities'];
+    final facilities = switch (storedFacilities) {
+      List<dynamic> values => values.cast<String>(),
+      String value when value.startsWith('[') =>
+        (jsonDecode(value) as List<dynamic>).cast<String>(),
+      String value => value.isEmpty ? <String>[] : value.split('|'),
+      _ => <String>[],
+    };
+
+    return WaterPoint(
+      id: map['id'] as String,
+      name: map['name'] as String,
+      type: WaterPointType.values.byName(map['type'] as String),
+      status: WaterStatus.values.byName(map['status'] as String),
+      address: map['address'] as String,
+      location: LatLng(
+        (map['latitude'] as num).toDouble(),
+        (map['longitude'] as num).toDouble(),
+      ),
+      openingHours: map['opening_hours'] as String,
+      description: map['description'] as String,
+      waterQuality: map['water_quality'] as String,
+      facilities: facilities,
+      lastVerified: map['last_verified'] as String,
+      createdBy: map['created_by'] as String?,
+    );
+  }
 }
 
 /// Centre of Shah Alam, used as the initial map position.
@@ -97,8 +144,7 @@ const List<WaterPoint> samplePoints = [
     address: 'Taman Tasik Shah Alam, Seksyen 14',
     location: LatLng(3.0640, 101.5320),
     openingHours: 'Daily, 6:00 AM - 8:00 PM',
-    description:
-        'Refill point beside the jogging track, popular with joggers and cyclists.',
+    description: 'Refill point beside the jogging track, popular with joggers and cyclists.',
     waterQuality: 'Filtered drinking water',
     facilities: ['Free', 'Bottle refill', 'Near toilets'],
     lastVerified: '12 Nov 2026',
