@@ -9,9 +9,13 @@ import 'store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Load water points from SQLite.
   await PointsStore.initialize();
-  await SavedStore.initialize();
+
+  // Restore the previous login session and saved points.
   await UserStore.initialize();
+
   runApp(const CleanWaterApp());
 }
 
@@ -24,15 +28,15 @@ class CleanWaterApp extends StatelessWidget {
       title: 'Shah Alam Clean Water Map',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      initialRoute: '/onboarding',
+      initialRoute: UserStore.current.value == null ? '/onboarding' : '/home',
       routes: {
         '/onboarding': (_) => const OnboardingScreen(),
         '/login': (_) => const LoginScreen(),
         '/register': (_) => const RegisterScreen(),
         '/home': (_) => UserStore.current.value == null
-    ? const LoginScreen()
-    : const MapScreen(),
+            ? const LoginScreen()
+            : const MapScreen(),
       },
-    );  
+    );
   }
 }

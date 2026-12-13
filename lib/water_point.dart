@@ -37,6 +37,7 @@ extension WaterPointTypeX on WaterPointType {
 
 extension WaterStatusX on WaterStatus {
   String get label => this == WaterStatus.working ? 'Working' : 'Needs repair';
+
   Color get color => this == WaterStatus.working ? Colors.green : Colors.orange;
 }
 
@@ -69,6 +70,7 @@ class WaterPoint {
     this.createdBy,
   });
 
+  // Convert WaterPoint object into a Map for SQLite.
   Map<String, Object?> toMap() => {
     'id': id,
     'name': name,
@@ -77,16 +79,17 @@ class WaterPoint {
     'address': address,
     'latitude': location.latitude,
     'longitude': location.longitude,
-    'opening_hours': openingHours,
+    'openingHours': openingHours,
     'description': description,
-    'water_quality': waterQuality,
+    'waterQuality': waterQuality,
     'facilities': jsonEncode(facilities),
-    'last_verified': lastVerified,
-    'created_by': createdBy,
+    'lastVerified': lastVerified,
   };
 
+  // Convert SQLite Map data back into a WaterPoint object.
   factory WaterPoint.fromMap(Map<String, Object?> map) {
     final storedFacilities = map['facilities'];
+
     final facilities = switch (storedFacilities) {
       List<dynamic> values => values.cast<String>(),
       String value when value.startsWith('[') =>
@@ -105,12 +108,12 @@ class WaterPoint {
         (map['latitude'] as num).toDouble(),
         (map['longitude'] as num).toDouble(),
       ),
-      openingHours: map['opening_hours'] as String,
+      openingHours: map['openingHours'] as String,
       description: map['description'] as String,
-      waterQuality: map['water_quality'] as String,
+      waterQuality: map['waterQuality'] as String,
       facilities: facilities,
-      lastVerified: map['last_verified'] as String,
-      createdBy: map['created_by'] as String?,
+      lastVerified: map['lastVerified'] as String,
+      createdBy: map['createdBy'] as String?,
     );
   }
 }

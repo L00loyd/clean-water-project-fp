@@ -15,9 +15,34 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _notifications = true;
 
-  void _logout() {
-    UserStore.logout();
-    Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+  // Logout and clear the active session from SQLite.
+  Future<void> _logout() async {
+    try {
+      await UserStore.logout();
+
+      if (!mounted) return;
+
+      Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to log out. Please try again.')),
+      );
+    }
+  }
+
+  // Save or remove a water point from SQLite.
+  Future<void> _toggleSaved(String id) async {
+    try {
+      await SavedStore.toggle(id);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to update saved water points.')),
+      );
+    }
   }
 
   @override
@@ -32,21 +57,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
           return ValueListenableBuilder<List<WaterPoint>>(
             valueListenable: PointsStore.points,
             builder: (context, allPoints, _) {
-              final saved =
-                  allPoints.where((p) => savedIds.contains(p.id)).toList();
+              final saved = allPoints
+                  .where((p) => savedIds.contains(p.id))
+                  .toList();
+
               final addedCount = PointsStore.userAdded.length;
 
               return ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
-                  // Header
+                  // Profile Header
                   Row(
                     children: [
                       const CircleAvatar(
                         radius: 36,
                         backgroundColor: AppTheme.primary,
-                        child: Icon(Icons.person,
-                            size: 40, color: Colors.white),
+                        child: Icon(
+                          Icons.person,
+                          size: 40,
+                          color: Colors.white,
+                        ),
                       ),
                       const SizedBox(width: 16),
                       Expanded(
@@ -56,12 +86,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(user?.name ?? 'Guest User',
-                                    style: theme.textTheme.titleLarge
-                                        ?.copyWith(fontWeight: FontWeight.bold)),
+                                Text(
+                                  user?.name ?? 'Guest User',
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                                 const SizedBox(height: 2),
-                                Text(user?.email ?? 'Not logged in',
-                                    style: const TextStyle(color: Colors.black54)),
+                                Text(
+                                  user?.email ?? 'Not logged in',
+                                  style: const TextStyle(color: Colors.black54),
+                                ),
                               ],
                             );
                           },
@@ -69,31 +104,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ],
                   ),
+
                   const SizedBox(height: 20),
 
-                  // Stats
+                  // Statistics
                   Row(
                     children: [
                       Expanded(
-                          child: _StatCard(
-                              icon: Icons.favorite,
-                              value: '${saved.length}',
-                              label: 'Saved')),
+                        child: _StatCard(
+                          icon: Icons.favorite,
+                          value: '${saved.length}',
+                          label: 'Saved',
+                        ),
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
-                          child: _StatCard(
-                              icon: Icons.add_location_alt,
-                              value: '$addedCount',
-                              label: 'Added by you')),
+                        child: _StatCard(
+                          icon: Icons.add_location_alt,
+                          value: '$addedCount',
+                          label: 'Added by you',
+                        ),
+                      ),
                     ],
                   ),
+
                   const SizedBox(height: 24),
 
-                  // Saved list
-                  Text('Saved Water Points',
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.bold)),
+                  // Saved Water Points
+                  Text(
+                    'Saved Water Points',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                   const SizedBox(height: 8),
+
                   if (saved.isEmpty)
                     Card(
                       elevation: 0,
@@ -102,8 +147,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         padding: const EdgeInsets.all(24),
                         child: Column(
                           children: const [
-                            Icon(Icons.favorite_border,
-                                size: 40, color: Colors.black38),
+                            Icon(
+                              Icons.favorite_border,
+                              size: 40,
+                              color: Colors.black38,
+                            ),
                             SizedBox(height: 8),
                             Text(
                               'No saved water points yet.\nTap the heart on a water point to save it.',
@@ -123,77 +171,97 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         child: ListTile(
                           leading: CircleAvatar(
                             backgroundColor: AppTheme.primary.withAlpha(30),
-                            child:
-                                Icon(p.type.icon, color: AppTheme.primary),
+                            child: Icon(p.type.icon, color: AppTheme.primary),
                           ),
-                          title: Text(p.name,
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text(
-                              '${p.type.label} • ${p.status.label}'),
+                          title: Text(
+                            p.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text('${p.type.label} • ${p.status.label}'),
                           trailing: IconButton(
                             tooltip: 'Remove from saved',
-                            icon: const Icon(Icons.favorite,
-                                color: Colors.redAccent),
-                            onPressed: () => SavedStore.toggle(p.id),
+                            icon: const Icon(
+                              Icons.favorite,
+                              color: Colors.redAccent,
+                            ),
+                            onPressed: () => _toggleSaved(p.id),
                           ),
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute(
-                              builder: (_) =>
-                                  WaterPointDetailScreen(point: p),
+                              builder: (_) => WaterPointDetailScreen(point: p),
                             ),
                           ),
                         ),
                       ),
+
                   const SizedBox(height: 24),
 
                   // Settings
-                  Text('Settings',
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.bold)),
+                  Text(
+                    'Settings',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                   const SizedBox(height: 8),
+
                   Card(
                     elevation: 0,
                     color: Colors.white,
                     child: Column(
                       children: [
                         SwitchListTile(
-                          secondary: const Icon(Icons.notifications_outlined,
-                              color: AppTheme.primary),
+                          secondary: const Icon(
+                            Icons.notifications_outlined,
+                            color: AppTheme.primary,
+                          ),
                           title: const Text('Nearby water alerts'),
                           value: _notifications,
-                          onChanged: (v) =>
-                              setState(() => _notifications = v),
+                          onChanged: (value) {
+                            setState(() {
+                              _notifications = value;
+                            });
+                          },
                         ),
                         const Divider(height: 1),
                         ListTile(
-                          leading: const Icon(Icons.info_outline,
-                              color: AppTheme.primary),
+                          leading: const Icon(
+                            Icons.info_outline,
+                            color: AppTheme.primary,
+                          ),
                           title: const Text('About this app'),
                           onTap: () => showAboutDialog(
                             context: context,
                             applicationName: 'Shah Alam Clean Water Map',
                             applicationVersion: '1.0.0 (prototype)',
                             applicationIcon: const Icon(
-                                Icons.water_drop_rounded,
-                                color: AppTheme.primary,
-                                size: 40),
+                              Icons.water_drop_rounded,
+                              color: AppTheme.primary,
+                              size: 40,
+                            ),
                             children: const [
                               Text(
-                                  'Helping residents and visitors find clean drinking water in Shah Alam.'),
+                                'Helping residents and visitors find clean drinking water in Shah Alam.',
+                              ),
                             ],
                           ),
                         ),
                       ],
                     ),
                   ),
+
                   const SizedBox(height: 24),
+
+                  // Logout
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
                       foregroundColor: Colors.red,
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     onPressed: _logout,
                     icon: const Icon(Icons.logout),
@@ -213,8 +281,12 @@ class _StatCard extends StatelessWidget {
   final IconData icon;
   final String value;
   final String label;
-  const _StatCard(
-      {required this.icon, required this.value, required this.label});
+
+  const _StatCard({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -227,11 +299,11 @@ class _StatCard extends StatelessWidget {
           children: [
             Icon(icon, color: AppTheme.primary),
             const SizedBox(height: 6),
-            Text(value,
-                style: Theme.of(context)
-                    .textTheme
-                    .headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.bold)),
+            Text(
+              value,
+              style: Theme.of(context).textTheme.headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
             Text(label, style: const TextStyle(color: Colors.black54)),
           ],
         ),

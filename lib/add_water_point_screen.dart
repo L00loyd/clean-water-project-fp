@@ -7,7 +7,9 @@ import 'store.dart';
 import 'water_point.dart';
 
 class AddWaterPointScreen extends StatefulWidget {
-  const AddWaterPointScreen({super.key});
+  final WaterPoint? point;
+
+  const AddWaterPointScreen({super.key, this.point});
 
   @override
   State<AddWaterPointScreen> createState() => _AddWaterPointScreenState();
@@ -26,6 +28,8 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
   String? _locationError;
   bool _loading = false;
 
+  bool get _isEditing => widget.point != null;
+
   static const _facilityOptions = [
     'Free',
     'Bottle refill',
@@ -34,12 +38,33 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
     'Chilled water',
   ];
 
-  // Rough bounding box around Shah Alam (prototype check only).
   bool _inShahAlam(LatLng p) =>
       p.latitude >= 2.98 &&
       p.latitude <= 3.15 &&
       p.longitude >= 101.44 &&
       p.longitude <= 101.60;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final point = widget.point;
+
+    if (point != null) {
+      _nameCtrl.text = point.name;
+      _addressCtrl.text = point.address;
+      _descCtrl.text = point.description;
+      _hoursCtrl.text = point.openingHours == 'Not specified'
+          ? ''
+          : point.openingHours;
+
+      _type = point.type;
+      _facilities
+        ..clear()
+        ..addAll(point.facilities);
+      _picked = point.location;
+    }
+  }
 
   @override
   void dispose() {
@@ -51,43 +76,85 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
   }
 
   Future<void> _submit() async {
+    if (_loading) return;
+
     final formOk = _formKey.currentState!.validate();
 
     String? locError;
+
     if (_picked == null) {
       locError = 'Tap the map to mark the water point location';
     } else if (!_inShahAlam(_picked!)) {
       locError = 'Location must be within Shah Alam';
     }
-    setState(() => _locationError = locError);
+
+    setState(() {
+      _locationError = locError;
+    });
+
     if (!formOk || locError != null) return;
 
-    setState(() => _loading = true);
-    await Future.delayed(const Duration(milliseconds: 800)); // fake network
-    if (!mounted) return;
+    setState(() {
+      _loading = true;
+    });
 
-    await PointsStore.add(
-      WaterPoint(
-        id: 'user_${DateTime.now().millisecondsSinceEpoch}',
+    try {
+      final existing = widget.point;
+
+      final waterPoint = WaterPoint(
+        id: existing?.id ?? 'user_${DateTime.now().millisecondsSinceEpoch}',
         name: _nameCtrl.text.trim(),
         type: _type,
-        status: WaterStatus.working,
+        status: existing?.status ?? WaterStatus.working,
         address: _addressCtrl.text.trim(),
         location: _picked!,
         openingHours: _hoursCtrl.text.trim().isEmpty
             ? 'Not specified'
             : _hoursCtrl.text.trim(),
         description: _descCtrl.text.trim(),
-        waterQuality: 'Not yet tested',
+        waterQuality: existing?.waterQuality ?? 'Not yet tested',
         facilities: _facilities.toList(),
-        lastVerified: 'Pending verification',
-      ),
-    );
+        lastVerified: existing?.lastVerified ?? 'Pending verification',
+      );
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Water point added. Thank you!')),
-    );
-    Navigator.pop(context);
+      if (_isEditing) {
+        await PointsStore.update(waterPoint);
+      } else {
+        await PointsStore.add(waterPoint);
+      }
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _isEditing
+                ? 'Water point updated successfully.'
+                : 'Water point added. Thank you!',
+          ),
+        ),
+      );
+
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            _isEditing
+                ? 'Unable to update water point. Please try again.'
+                : 'Unable to save water point. Please try again.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -95,7 +162,9 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Add Water Point')),
+      appBar: AppBar(
+        title: Text(_isEditing ? 'Edit Water Point' : 'Add Water Point'),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -105,11 +174,14 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Know a clean water point in Shah Alam that is not on the map? Add it here.',
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(color: Colors.black54),
+                  _isEditing ? 'Update the information for this water point.' : 'Know a clean water point in Shah Alam that is not on the map? Add it here.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: Colors.black54,
+                  ),
                 ),
                 const SizedBox(height: 20),
+
+                // Water point name
                 TextFormField(
                   controller: _nameCtrl,
                   textCapitalization: TextCapitalization.words,
@@ -121,11 +193,15 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
                   validator: (v) {
                     final value = v?.trim() ?? '';
                     if (value.isEmpty) return 'Name is required';
-                    if (value.length < 3) return 'Name is too short';
+                    if (value.length < 3) {
+                      return 'Name is too short';
+                    }
                     return null;
                   },
                 ),
                 const SizedBox(height: 16),
+
+                // Water point type
                 DropdownButtonFormField<WaterPointType>(
                   initialValue: _type,
                   decoration: const InputDecoration(
@@ -134,14 +210,17 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
                   ),
                   items: [
                     for (final t in WaterPointType.values)
-                      DropdownMenuItem(
-                        value: t,
-                        child: Text(t.label),
-                      ),
+                      DropdownMenuItem(value: t, child: Text(t.label)),
                   ],
-                  onChanged: (v) => setState(() => _type = v ?? _type),
+                  onChanged: (v) {
+                    setState(() {
+                      _type = v ?? _type;
+                    });
+                  },
                 ),
                 const SizedBox(height: 16),
+
+                // Address
                 TextFormField(
                   controller: _addressCtrl,
                   textInputAction: TextInputAction.next,
@@ -154,6 +233,8 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
                       : null,
                 ),
                 const SizedBox(height: 16),
+
+                // Opening hours
                 TextFormField(
                   controller: _hoursCtrl,
                   textInputAction: TextInputAction.next,
@@ -164,6 +245,8 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+
+                // Description
                 TextFormField(
                   controller: _descCtrl,
                   maxLines: 3,
@@ -177,15 +260,24 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
                   ),
                   validator: (v) {
                     final value = v?.trim() ?? '';
-                    if (value.isEmpty) return 'Description is required';
-                    if (value.length < 10) return 'Add a little more detail';
+                    if (value.isEmpty) {
+                      return 'Description is required';
+                    }
+                    if (value.length < 10) {
+                      return 'Add a little more detail';
+                    }
                     return null;
                   },
                 ),
                 const SizedBox(height: 20),
-                Text('Facilities',
-                    style: theme.textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.bold)),
+
+                // Facilities
+                Text(
+                  'Facilities',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -196,21 +288,36 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
                         label: Text(f),
                         selected: _facilities.contains(f),
                         selectedColor: AppTheme.primary.withAlpha(50),
-                        onSelected: (on) => setState(() {
-                          on ? _facilities.add(f) : _facilities.remove(f);
-                        }),
+                        onSelected: (on) {
+                          setState(() {
+                            if (on) {
+                              _facilities.add(f);
+                            } else {
+                              _facilities.remove(f);
+                            }
+                          });
+                        },
                       ),
                   ],
                 ),
                 const SizedBox(height: 20),
-                Text('Location',
-                    style: theme.textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.bold)),
+
+                // Location
+                Text(
+                  'Location',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
                 const SizedBox(height: 4),
-                Text('Tap the map to drop a pin.',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: Colors.black54)),
+                Text(
+                  'Tap the map to drop or change the location pin.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: Colors.black54,
+                  ),
+                ),
                 const SizedBox(height: 8),
+
                 Container(
                   height: 240,
                   decoration: BoxDecoration(
@@ -225,14 +332,16 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
                   clipBehavior: Clip.antiAlias,
                   child: FlutterMap(
                     options: MapOptions(
-                      initialCenter: shahAlamCenter,
+                      initialCenter: _picked ?? shahAlamCenter,
                       initialZoom: 12.5,
                       minZoom: 10,
                       maxZoom: 18,
-                      onTap: (tapPosition, point) => setState(() {
-                        _picked = point;
-                        _locationError = null;
-                      }),
+                      onTap: (tapPosition, point) {
+                        setState(() {
+                          _picked = point;
+                          _locationError = null;
+                        });
+                      },
                     ),
                     children: [
                       TileLayer(
@@ -248,8 +357,11 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
                               width: 44,
                               height: 44,
                               alignment: Alignment.topCenter,
-                              child: const Icon(Icons.location_on,
-                                  size: 44, color: AppTheme.primary),
+                              child: const Icon(
+                                Icons.location_on,
+                                size: 44,
+                                color: AppTheme.primary,
+                              ),
                             ),
                           ],
                         ),
@@ -261,26 +373,34 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
                     ],
                   ),
                 ),
+
                 if (_locationError != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8, left: 12),
                     child: Text(
                       _locationError!,
                       style: TextStyle(
-                          color: theme.colorScheme.error, fontSize: 12),
+                        color: theme.colorScheme.error,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
+
                 if (_picked != null && _locationError == null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8, left: 4),
                     child: Text(
                       'Selected: ${_picked!.latitude.toStringAsFixed(5)}, '
                       '${_picked!.longitude.toStringAsFixed(5)}',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: Colors.black54),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.black54,
+                      ),
                     ),
                   ),
+
                 const SizedBox(height: 28),
+
+                // Submit button
                 FilledButton(
                   onPressed: _loading ? null : _submit,
                   child: _loading
@@ -288,9 +408,15 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
                           height: 22,
                           width: 22,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2.5, color: Colors.white),
+                            strokeWidth: 2.5,
+                            color: Colors.white,
+                          ),
                         )
-                      : const Text('Submit Water Point'),
+                      : Text(
+                          _isEditing
+                              ? 'Update Water Point'
+                              : 'Submit Water Point',
+                        ),
                 ),
               ],
             ),
