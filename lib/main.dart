@@ -10,9 +10,6 @@ import 'store.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Load water points from SQLite.
-  await PointsStore.initialize();
-
   // Restore the previous login session and saved points.
   await UserStore.initialize();
 

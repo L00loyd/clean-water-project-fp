@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'add_water_point_screen.dart';
 import 'app_theme.dart';
+import 'database/database_helper.dart';
 import 'store.dart';
 import 'water_point.dart';
 
@@ -57,12 +58,18 @@ class _WaterPointDetailScreenState extends State<WaterPointDetailScreen> {
 
     if (!mounted || updated != true) return;
 
-    final latest = PointsStore.points.value.where((point) => point.id == p.id);
+    try {
+      // Re-read the edited row from SQLite (WHERE id = ?).
+      final latest = await DatabaseHelper.instance.getWaterPointById(p.id);
 
-    if (latest.isNotEmpty) {
+      if (!mounted || latest == null) return;
+
       setState(() {
-        _point = latest.first;
+        _point = latest;
       });
+    } catch (e) {
+      if (!mounted) return;
+      _snack('Unable to refresh water point details.');
     }
   }
 
@@ -159,8 +166,20 @@ class _WaterPointDetailScreenState extends State<WaterPointDetailScreen> {
       ),
     );
 
-    if (submitted == true && mounted) {
+    if (submitted != true || reason == null) return;
+
+    try {
+      // Saved in the water_point_reports table (linked to this water point).
+      await DatabaseHelper.instance.insertReport(
+        waterPointId: p.id,
+        report: reason!,
+      );
+
+      if (!mounted) return;
       _snack('Thanks! Your report was submitted.');
+    } catch (e) {
+      if (!mounted) return;
+      _snack('Unable to submit report. Please try again.');
     }
   }
 

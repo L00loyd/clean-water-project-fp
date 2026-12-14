@@ -7,34 +7,28 @@ import 'water_point.dart';
 // ---------------- WATER POINTS STORE ----------------
 
 class PointsStore {
-  static final ValueNotifier<List<WaterPoint>> points =
-      ValueNotifier<List<WaterPoint>>(List.of(samplePoints));
+  /// Bumped after every create, update or delete. Screens that show water
+  /// points listen to this and re-run their database query, so the list is
+  /// always read from SQLite and never cached in memory.
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
-  /// Load all water points from SQLite.
-  static Future<void> initialize() async {
-    final savedPoints = await DatabaseHelper.instance.getAllWaterPoints();
-    points.value = savedPoints;
-  }
+  static void _changed() => revision.value++;
 
   /// Add a new water point.
   static Future<void> add(WaterPoint point) async {
     await DatabaseHelper.instance.insertWaterPoint(point);
-    points.value = [...points.value, point];
+    _changed();
   }
 
   /// Update an existing water point.
   static Future<void> update(WaterPoint point) async {
-    final result =
-        await DatabaseHelper.instance.updateWaterPoint(point);
+    final result = await DatabaseHelper.instance.updateWaterPoint(point);
 
     if (result == 0) {
       throw Exception('Water point not found.');
     }
 
-    points.value = [
-      for (final existing in points.value)
-        if (existing.id == point.id) point else existing,
-    ];
+    _changed();
   }
 
   /// Delete a water point.
@@ -45,19 +39,8 @@ class PointsStore {
       throw Exception('Water point not found.');
     }
 
-    points.value = [
-      for (final point in points.value)
-        if (point.id != id) point,
-    ];
-
     SavedStore.removeDeleted(id);
-  }
-
-  /// Get water points added by users.
-  static List<WaterPoint> get userAdded {
-    return points.value
-        .where((point) => point.id.startsWith('user_'))
-        .toList();
+    _changed();
   }
 }
 

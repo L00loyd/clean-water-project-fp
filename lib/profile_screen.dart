@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
+import 'database/database_helper.dart';
 import 'store.dart';
 import 'water_point.dart';
 import 'water_point_detail_screen.dart';
@@ -12,8 +13,53 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
+/// Everything the profile screen reads from the database in one go.
+class _ProfileData {
+  final List<WaterPoint> saved;
+  final int addedCount;
+
+  const _ProfileData({required this.saved, required this.addedCount});
+}
+
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _notifications = true;
+
+  late Future<_ProfileData> _profileFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _profileFuture = _loadProfile();
+    // Re-run the queries when a point is saved/unsaved or added/edited/deleted.
+    SavedStore.ids.addListener(_reload);
+    PointsStore.revision.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    SavedStore.ids.removeListener(_reload);
+    PointsStore.revision.removeListener(_reload);
+    super.dispose();
+  }
+
+  Future<_ProfileData> _loadProfile() async {
+    final email = UserStore.current.value?.email;
+    final db = DatabaseHelper.instance;
+
+    final saved = email == null
+        ? <WaterPoint>[]
+        : await db.getSavedWaterPoints(email);
+    final addedCount = await db.countUserAddedWaterPoints();
+
+    return _ProfileData(saved: saved, addedCount: addedCount);
+  }
+
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _profileFuture = _loadProfile();
+    });
+  }
 
   // Logout and clear the active session from SQLite.
   Future<void> _logout() async {
@@ -51,62 +97,100 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('My Profile')),
-      body: ValueListenableBuilder<Set<String>>(
-        valueListenable: SavedStore.ids,
-        builder: (context, savedIds, _) {
-          return ValueListenableBuilder<List<WaterPoint>>(
-            valueListenable: PointsStore.points,
-            builder: (context, allPoints, _) {
-              final saved = allPoints
-                  .where((p) => savedIds.contains(p.id))
-                  .toList();
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          // Profile Header
+          Row(
+            children: [
+              const CircleAvatar(
+                radius: 36,
+                backgroundColor: AppTheme.primary,
+                child: Icon(
+                  Icons.person,
+                  size: 40,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: ValueListenableBuilder<AppUser?>(
+                  valueListenable: UserStore.current,
+                  builder: (context, user, _) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          user?.name ?? 'Guest User',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          user?.email ?? 'Not logged in',
+                          style: const TextStyle(color: Colors.black54),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
 
-              final addedCount = PointsStore.userAdded.length;
+          const SizedBox(height: 20),
 
-              return ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  // Profile Header
-                  Row(
-                    children: [
-                      const CircleAvatar(
-                        radius: 36,
-                        backgroundColor: AppTheme.primary,
-                        child: Icon(
-                          Icons.person,
+          // Statistics + saved list, read from SQLite.
+          FutureBuilder<_ProfileData>(
+            future: _profileFuture,
+            builder: (context, snapshot) {
+              // 1. LOADING
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 48),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+
+              // 2. ERROR
+              if (snapshot.hasError) {
+                return Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
                           size: 40,
-                          color: Colors.white,
+                          color: Colors.black38,
                         ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: ValueListenableBuilder<AppUser?>(
-                          valueListenable: UserStore.current,
-                          builder: (context, user, _) {
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  user?.name ?? 'Guest User',
-                                  style: theme.textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  user?.email ?? 'Not logged in',
-                                  style: const TextStyle(color: Colors.black54),
-                                ),
-                              ],
-                            );
-                          },
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Could not load your profile data.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.black54),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+                        OutlinedButton(
+                          onPressed: _reload,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
                   ),
+                );
+              }
 
-                  const SizedBox(height: 20),
+              final data = snapshot.data!;
+              final saved = data.saved;
 
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   // Statistics
                   Row(
                     children: [
@@ -121,7 +205,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       Expanded(
                         child: _StatCard(
                           icon: Icons.add_location_alt,
-                          value: '$addedCount',
+                          value: '${data.addedCount}',
                           label: 'Added by you',
                         ),
                       ),
@@ -198,80 +282,81 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                   const SizedBox(height: 24),
 
-                  // Settings
-                  Text(
-                    'Settings',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-
-                  Card(
-                    elevation: 0,
-                    color: Colors.white,
-                    child: Column(
-                      children: [
-                        SwitchListTile(
-                          secondary: const Icon(
-                            Icons.notifications_outlined,
-                            color: AppTheme.primary,
-                          ),
-                          title: const Text('Nearby water alerts'),
-                          value: _notifications,
-                          onChanged: (value) {
-                            setState(() {
-                              _notifications = value;
-                            });
-                          },
-                        ),
-                        const Divider(height: 1),
-                        ListTile(
-                          leading: const Icon(
-                            Icons.info_outline,
-                            color: AppTheme.primary,
-                          ),
-                          title: const Text('About this app'),
-                          onTap: () => showAboutDialog(
-                            context: context,
-                            applicationName: 'Shah Alam Clean Water Map',
-                            applicationVersion: '1.0.0 (prototype)',
-                            applicationIcon: const Icon(
-                              Icons.water_drop_rounded,
-                              color: AppTheme.primary,
-                              size: 40,
-                            ),
-                            children: const [
-                              Text(
-                                'Helping residents and visitors find clean drinking water in Shah Alam.',
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // Logout
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                      foregroundColor: Colors.red,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: _logout,
-                    icon: const Icon(Icons.logout),
-                    label: const Text('Log Out'),
-                  ),
                 ],
               );
             },
-          );
-        },
+          ),
+
+          // Settings
+          Text(
+            'Settings',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          Card(
+            elevation: 0,
+            color: Colors.white,
+            child: Column(
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(
+                    Icons.notifications_outlined,
+                    color: AppTheme.primary,
+                  ),
+                  title: const Text('Nearby water alerts'),
+                  value: _notifications,
+                  onChanged: (value) {
+                    setState(() {
+                      _notifications = value;
+                    });
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(
+                    Icons.info_outline,
+                    color: AppTheme.primary,
+                  ),
+                  title: const Text('About this app'),
+                  onTap: () => showAboutDialog(
+                    context: context,
+                    applicationName: 'Shah Alam Clean Water Map',
+                    applicationVersion: '1.0.0 (prototype)',
+                    applicationIcon: const Icon(
+                      Icons.water_drop_rounded,
+                      color: AppTheme.primary,
+                      size: 40,
+                    ),
+                    children: const [
+                      Text(
+                        'Helping residents and visitors find clean drinking water in Shah Alam.',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 24),
+
+          // Logout
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+              foregroundColor: Colors.red,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: _logout,
+            icon: const Icon(Icons.logout),
+            label: const Text('Log Out'),
+          ),
+        ],
       ),
     );
   }

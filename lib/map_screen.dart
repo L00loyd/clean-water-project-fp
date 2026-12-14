@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 
 import 'app_theme.dart';
 import 'add_water_point_screen.dart';
+import 'database/database_helper.dart';
 import 'profile_screen.dart';
 import 'store.dart';
 import 'water_point.dart';
@@ -18,27 +19,34 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   final _mapController = MapController();
   WaterPointType? _filter; // null = show all
+  bool _showList = false; // false = map view, true = list view
+
+  /// The database query the FutureBuilder is waiting on.
+  late Future<List<WaterPoint>> _pointsFuture;
 
   @override
   void initState() {
     super.initState();
-    PointsStore.points.addListener(_onPointsChanged);
+    _pointsFuture = DatabaseHelper.instance.getAllWaterPoints();
+    PointsStore.revision.addListener(_reload);
   }
 
   @override
   void dispose() {
-    PointsStore.points.removeListener(_onPointsChanged);
+    PointsStore.revision.removeListener(_reload);
     super.dispose();
   }
 
-  void _onPointsChanged() {
-    if (mounted) setState(() {});
+  /// Run the query again (after add/edit/delete, or when Retry is tapped).
+  void _reload() {
+    if (!mounted) return;
+    setState(() {
+      _pointsFuture = DatabaseHelper.instance.getAllWaterPoints();
+    });
   }
 
-  List<WaterPoint> get _visiblePoints {
-    final all = PointsStore.points.value;
-    return _filter == null ? all : all.where((p) => p.type == _filter).toList();
-  }
+  List<WaterPoint> _applyFilter(List<WaterPoint> all) =>
+      _filter == null ? all : all.where((p) => p.type == _filter).toList();
 
   void _openDetail(WaterPoint point) {
     Navigator.push(
@@ -111,15 +119,25 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
+  void _openAdd() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AddWaterPointScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final points = _visiblePoints;
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Shah Alam Water Map'),
         backgroundColor: Colors.white,
         actions: [
+          IconButton(
+            icon: Icon(_showList ? Icons.map_outlined : Icons.list_alt),
+            tooltip: _showList ? 'Show map' : 'Show list',
+            onPressed: () => setState(() => _showList = !_showList),
+          ),
           IconButton(
             icon: const Icon(Icons.account_circle_outlined),
             tooltip: 'My profile',
@@ -130,114 +148,198 @@ class _MapScreenState extends State<MapScreen> {
           ),
         ],
       ),
-      body: Stack(
-        children: [
-          FlutterMap(
-            mapController: _mapController,
-            options: const MapOptions(
-              initialCenter: shahAlamCenter,
-              initialZoom: 12.5,
-              minZoom: 10,
-              maxZoom: 18,
+      body: FutureBuilder<List<WaterPoint>>(
+        future: _pointsFuture,
+        builder: (context, snapshot) {
+          // 1. LOADING - no data yet, still waiting on the database.
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
+            return const _StatusView(
+              loading: true,
+              message: 'Loading water points...',
+            );
+          }
+
+          // 2. ERROR - the query failed.
+          if (snapshot.hasError) {
+            return _StatusView(
+              icon: Icons.error_outline,
+              message: 'Could not load water points.\nPlease try again.',
+              actionLabel: 'Retry',
+              onAction: _reload,
+            );
+          }
+
+          final all = snapshot.data ?? const <WaterPoint>[];
+
+          // 3. EMPTY - the database has no water points at all.
+          if (all.isEmpty) {
+            return _StatusView(
+              icon: Icons.water_drop_outlined,
+              message: 'No water points yet.\nBe the first to add one!',
+              actionLabel: 'Add water point',
+              onAction: _openAdd,
+            );
+          }
+
+          // 4. DATA - show the points from the database.
+          final points = _applyFilter(all);
+          return _showList ? _buildList(points) : _buildMap(points);
+        },
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'add',
+        onPressed: _openAdd,
+        icon: const Icon(Icons.add_location_alt),
+        label: const Text('Add'),
+      ),
+    );
+  }
+
+  Widget _filterChips() {
+    return Positioned(
+      top: 8,
+      left: 0,
+      right: 0,
+      child: SizedBox(
+        height: 44,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          children: [
+            _chip('All', null, Icons.apps),
+            for (final t in WaterPointType.values) _chip(t.label, t, t.icon),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMap(List<WaterPoint> points) {
+    return Stack(
+      children: [
+        FlutterMap(
+          mapController: _mapController,
+          options: const MapOptions(
+            initialCenter: shahAlamCenter,
+            initialZoom: 12.5,
+            minZoom: 10,
+            maxZoom: 18,
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'com.example.clean_water_map',
             ),
-            children: [
-              TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.example.clean_water_map',
-              ),
-              MarkerLayer(
-                markers: [
-                  for (final p in points)
-                    Marker(
-                      point: p.location,
-                      width: 48,
-                      height: 48,
-                      alignment: Alignment.topCenter,
-                      child: GestureDetector(
-                        onTap: () => _showPreview(p),
-                        child: Icon(
-                          Icons.location_on,
-                          size: 48,
-                          color: p.status == WaterStatus.working
-                              ? AppTheme.primary
-                              : Colors.orange,
-                        ),
+            MarkerLayer(
+              markers: [
+                for (final p in points)
+                  Marker(
+                    point: p.location,
+                    width: 48,
+                    height: 48,
+                    alignment: Alignment.topCenter,
+                    child: GestureDetector(
+                      onTap: () => _showPreview(p),
+                      child: Icon(
+                        Icons.location_on,
+                        size: 48,
+                        color: p.status == WaterStatus.working
+                            ? AppTheme.primary
+                            : Colors.orange,
                       ),
                     ),
-                ],
-              ),
-              const RichAttributionWidget(
-                attributions: [
-                  TextSourceAttribution('OpenStreetMap contributors'),
-                ],
-              ),
-            ],
-          ),
-
-          // Filter chips
-          Positioned(
-            top: 8,
-            left: 0,
-            right: 0,
-            child: SizedBox(
-              height: 44,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  _chip('All', null, Icons.apps),
-                  for (final t in WaterPointType.values)
-                    _chip(t.label, t, t.icon),
-                ],
-              ),
+                  ),
+              ],
             ),
-          ),
-
-          // Legend
-          Positioned(
-            left: 12,
-            bottom: 16,
-            child: Card(
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    _LegendRow(color: AppTheme.primary, text: 'Working'),
-                    SizedBox(height: 4),
-                    _LegendRow(color: Colors.orange, text: 'Needs repair'),
-                  ],
-                ),
-              ),
+            const RichAttributionWidget(
+              attributions: [
+                TextSourceAttribution('OpenStreetMap contributors'),
+              ],
             ),
-          ),
-        ],
-      ),
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          FloatingActionButton.small(
+          ],
+        ),
+        _filterChips(),
+        // Recenter button (only exists while the map is on screen).
+        Positioned(
+          right: 16,
+          bottom: 84,
+          child: FloatingActionButton.small(
             heroTag: 'recenter',
             tooltip: 'Recenter on Shah Alam',
             onPressed: () => _mapController.move(shahAlamCenter, 12.5),
             child: const Icon(Icons.my_location),
           ),
-          const SizedBox(height: 12),
-          FloatingActionButton.extended(
-            heroTag: 'add',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => const AddWaterPointScreen()),
+        ),
+        // Legend
+        Positioned(
+          left: 12,
+          bottom: 16,
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  _LegendRow(color: AppTheme.primary, text: 'Working'),
+                  SizedBox(height: 4),
+                  _LegendRow(color: Colors.orange, text: 'Needs repair'),
+                ],
+              ),
             ),
-            icon: const Icon(Icons.add_location_alt),
-            label: const Text('Add'),
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildList(List<WaterPoint> points) {
+    return Stack(
+      children: [
+        if (points.isEmpty)
+          // Empty again, but only because of the selected filter.
+          _StatusView(
+            icon: Icons.filter_alt_off_outlined,
+            message: 'No ${_filter?.label ?? 'water'} points found.',
+            actionLabel: 'Show all',
+            onAction: () => setState(() => _filter = null),
+          )
+        else
+          ListView.separated(
+            padding: const EdgeInsets.fromLTRB(12, 60, 12, 96),
+            itemCount: points.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final p = points[index];
+              return Card(
+                elevation: 0,
+                color: Colors.white,
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: AppTheme.primary.withAlpha(30),
+                    child: Icon(p.type.icon, color: AppTheme.primary),
+                  ),
+                  title: Text(
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    '${p.type.label} • ${p.status.label}\n${p.address}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  isThreeLine: true,
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openDetail(p),
+                ),
+              );
+            },
+          ),
+        _filterChips(),
+      ],
     );
   }
 
@@ -274,6 +376,51 @@ class _LegendRow extends StatelessWidget {
         const SizedBox(width: 6),
         Text(text, style: const TextStyle(fontSize: 12)),
       ],
+    );
+  }
+}
+
+/// Shared view for the loading, error and empty states.
+class _StatusView extends StatelessWidget {
+  final bool loading;
+  final IconData? icon;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const _StatusView({
+    this.loading = false,
+    this.icon,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (loading)
+              const CircularProgressIndicator()
+            else
+              Icon(icon, size: 56, color: Colors.black38),
+            const SizedBox(height: 16),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.black54, fontSize: 16),
+            ),
+            if (actionLabel != null) ...[
+              const SizedBox(height: 16),
+              FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

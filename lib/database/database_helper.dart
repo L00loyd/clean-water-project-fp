@@ -3,6 +3,7 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../water_point.dart';
+import 'seed_data.dart';
 
 class DatabaseHelper {
   DatabaseHelper._privateConstructor();
@@ -180,6 +181,19 @@ class DatabaseHelper {
     return db.delete('water_points', where: 'id = ?', whereArgs: [id]);
   }
 
+  /// Counts the water points that were added through the app.
+  /// User-added points have ids that start with `user_`.
+  Future<int> countUserAddedWaterPoints() async {
+    final db = await database;
+
+    final result = await db.rawQuery(
+      'SELECT COUNT(*) FROM water_points WHERE substr(id, 1, 5) = ?',
+      ['user_'],
+    );
+
+    return Sqflite.firstIntValue(result) ?? 0;
+  }
+
   // ---------------- WATER POINT REPORTS ----------------
 
   Future<int> insertReport({
@@ -260,6 +274,25 @@ class DatabaseHelper {
     );
 
     return result.map((row) => row['water_point_id'] as String).toSet();
+  }
+
+  /// Returns the full water points a user has saved (JOIN across the two
+  /// tables, filtered with a bound parameter).
+  Future<List<WaterPoint>> getSavedWaterPoints(String email) async {
+    final db = await database;
+
+    final result = await db.rawQuery(
+      '''
+      SELECT wp.*
+      FROM water_points AS wp
+      INNER JOIN saved_water_points AS sp ON sp.water_point_id = wp.id
+      WHERE sp.user_email = ?
+      ORDER BY wp.name ASC
+      ''',
+      [email.trim().toLowerCase()],
+    );
+
+    return result.map((map) => WaterPoint.fromMap(map)).toList();
   }
 
   Future<void> saveWaterPointForUser(String email, String waterPointId) async {
