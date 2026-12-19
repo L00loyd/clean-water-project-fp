@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 
 import 'app_theme.dart';
 import 'add_water_point_screen.dart';
@@ -20,6 +25,8 @@ class _MapScreenState extends State<MapScreen> {
   final _mapController = MapController();
   WaterPointType? _filter; // null = show all
   bool _showList = false; // false = map view, true = list view
+  LatLng? _userLocation;
+  bool _locating = false;
 
   /// The database query the FutureBuilder is waiting on.
   late Future<List<WaterPoint>> _pointsFuture;
@@ -76,9 +83,7 @@ class _MapScreenState extends State<MapScreen> {
                 Expanded(
                   child: Text(
                     point.name,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
+                    style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -103,8 +108,7 @@ class _MapScreenState extends State<MapScreen> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(point.address,
-                style: const TextStyle(color: Colors.black54)),
+            Text(point.address, style: const TextStyle(color: Colors.black54)),
             const SizedBox(height: 16),
             FilledButton(
               onPressed: () {
@@ -124,6 +128,97 @@ class _MapScreenState extends State<MapScreen> {
       context,
       MaterialPageRoute(builder: (_) => const AddWaterPointScreen()),
     );
+  }
+
+  void _showLocationMessage(
+    String message, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
+    if (!mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          action: actionLabel == null || onAction == null
+              ? null
+              : SnackBarAction(label: actionLabel, onPressed: onAction),
+        ),
+      );
+  }
+
+  Future<void> _locateMe() async {
+    if (_locating) return;
+    setState(() => _locating = true);
+
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        _showLocationMessage(
+          'Location services are off. Turn them on and try again.',
+          actionLabel: 'Settings',
+          onAction: () async {
+            await Geolocator.openLocationSettings();
+          },
+        );
+        return;
+      }
+
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+
+      if (permission == LocationPermission.denied) {
+        _showLocationMessage(
+          'Location permission was denied. Allow it to find your position.',
+        );
+        return;
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        _showLocationMessage(
+          'Location permission is blocked. Enable it in app settings.',
+          actionLabel: 'Settings',
+          onAction: () async {
+            await Geolocator.openAppSettings();
+          },
+        );
+        return;
+      }
+
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+      final location = LatLng(position.latitude, position.longitude);
+
+      if (!mounted) return;
+      setState(() => _userLocation = location);
+      _mapController.move(location, 15);
+    } on TimeoutException {
+      _showLocationMessage(
+        'Could not get your location in time. Please try again.',
+      );
+    } on LocationServiceDisabledException {
+      _showLocationMessage(
+        'Location services are off. Turn them on and try again.',
+      );
+    } on PermissionDeniedException {
+      _showLocationMessage(
+        'Location permission is needed to find your position.',
+      );
+    } on PlatformException {
+      _showLocationMessage(
+        'Unable to get your location. Check your device settings and try again.',
+      );
+    } finally {
+      if (mounted) setState(() => _locating = false);
+    }
   }
 
   @override
@@ -233,6 +328,22 @@ class _MapScreenState extends State<MapScreen> {
             ),
             MarkerLayer(
               markers: [
+                if (_userLocation != null)
+                  Marker(
+                    point: _userLocation!,
+                    width: 28,
+                    height: 28,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.blue,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 3),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black26, blurRadius: 5),
+                        ],
+                      ),
+                    ),
+                  ),
                 for (final p in points)
                   Marker(
                     point: p.location,
@@ -266,9 +377,15 @@ class _MapScreenState extends State<MapScreen> {
           bottom: 84,
           child: FloatingActionButton.small(
             heroTag: 'recenter',
-            tooltip: 'Recenter on Shah Alam',
-            onPressed: () => _mapController.move(shahAlamCenter, 12.5),
-            child: const Icon(Icons.my_location),
+            tooltip: 'Find my location',
+            onPressed: _locating ? null : _locateMe,
+            child: _locating
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.my_location),
           ),
         ),
         // Legend
@@ -348,8 +465,11 @@ class _MapScreenState extends State<MapScreen> {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: FilterChip(
-        avatar: Icon(icon,
-            size: 18, color: selected ? Colors.white : AppTheme.primary),
+        avatar: Icon(
+          icon,
+          size: 18,
+          color: selected ? Colors.white : AppTheme.primary,
+        ),
         label: Text(label),
         labelStyle: TextStyle(color: selected ? Colors.white : null),
         selected: selected,
