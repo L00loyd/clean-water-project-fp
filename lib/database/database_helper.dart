@@ -29,7 +29,7 @@ class DatabaseHelper {
 
     return openDatabase(
       path,
-      version: 2,
+      version: 3,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -49,7 +49,8 @@ class DatabaseHelper {
             description TEXT NOT NULL,
             waterQuality TEXT NOT NULL,
             facilities TEXT NOT NULL,
-            lastVerified TEXT NOT NULL
+            lastVerified TEXT NOT NULL,
+            createdBy TEXT
           )
         ''');
 
@@ -82,6 +83,12 @@ class DatabaseHelper {
 
         if (oldVersion < 2) {
           await _createUserTables(db);
+        }
+
+        if (oldVersion < 3) {
+          await db.execute(
+            'ALTER TABLE water_points ADD COLUMN createdBy TEXT',
+          );
         }
       },
     );
@@ -181,14 +188,14 @@ class DatabaseHelper {
     return db.delete('water_points', where: 'id = ?', whereArgs: [id]);
   }
 
-  /// Counts the water points that were added through the app.
-  /// User-added points have ids that start with `user_`.
-  Future<int> countUserAddedWaterPoints() async {
+  /// Counts the water points added by one specific user (matched by the
+  /// owner's email stored in the createdBy column).
+  Future<int> countWaterPointsAddedBy(String email) async {
     final db = await database;
 
     final result = await db.rawQuery(
-      'SELECT COUNT(*) FROM water_points WHERE substr(id, 1, 5) = ?',
-      ['user_'],
+      'SELECT COUNT(*) FROM water_points WHERE createdBy = ?',
+      [email.trim().toLowerCase()],
     );
 
     return Sqflite.firstIntValue(result) ?? 0;

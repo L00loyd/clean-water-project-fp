@@ -49,7 +49,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final saved = email == null
         ? <WaterPoint>[]
         : await db.getSavedWaterPoints(email);
-    final addedCount = await db.countUserAddedWaterPoints();
+    final addedCount = email == null
+        ? 0
+        : await db.countWaterPointsAddedBy(email);
 
     return _ProfileData(saved: saved, addedCount: addedCount);
   }
@@ -106,11 +108,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const CircleAvatar(
                 radius: 36,
                 backgroundColor: AppTheme.primary,
-                child: Icon(
-                  Icons.person,
-                  size: 40,
-                  color: Colors.white,
-                ),
+                child: Icon(Icons.person, size: 40, color: Colors.white),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -281,7 +279,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
 
                   const SizedBox(height: 24),
-
                 ],
               );
             },

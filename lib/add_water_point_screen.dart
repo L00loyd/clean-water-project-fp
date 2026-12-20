@@ -115,6 +115,7 @@ class _AddWaterPointScreenState extends State<AddWaterPointScreen> {
         waterQuality: existing?.waterQuality ?? 'Not yet tested',
         facilities: _facilities.toList(),
         lastVerified: existing?.lastVerified ?? 'Pending verification',
+        createdBy: existing?.createdBy ?? UserStore.current.value?.email,
       );
 
       if (_isEditing) {

@@ -84,6 +84,7 @@ class WaterPoint {
     'waterQuality': waterQuality,
     'facilities': jsonEncode(facilities),
     'lastVerified': lastVerified,
+    'createdBy': createdBy,
   };
 
   // Convert SQLite Map data back into a WaterPoint object.

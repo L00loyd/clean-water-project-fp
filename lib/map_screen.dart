@@ -27,6 +27,8 @@ class _MapScreenState extends State<MapScreen> {
   bool _showList = false; // false = map view, true = list view
   LatLng? _userLocation;
   bool _locating = false;
+  bool _tilesFailed = false; // map tiles could not be downloaded
+  bool _offlineDismissed = false; // user closed the offline banner
 
   /// The database query the FutureBuilder is waiting on.
   late Future<List<WaterPoint>> _pointsFuture;
@@ -228,9 +230,9 @@ class _MapScreenState extends State<MapScreen> {
         title: const Text('Shah Alam Water Map'),
         backgroundColor: Colors.white,
         actions: [
-          IconButton(
+          TextButton.icon(
             icon: Icon(_showList ? Icons.map_outlined : Icons.list_alt),
-            tooltip: _showList ? 'Show map' : 'Show list',
+            label: Text(_showList ? 'Map' : 'List'),
             onPressed: () => setState(() => _showList = !_showList),
           ),
           IconButton(
@@ -325,6 +327,14 @@ class _MapScreenState extends State<MapScreen> {
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'com.example.clean_water_map',
+              // Called when a tile cannot be downloaded (for example, when
+              // the device has no internet). Shows the offline banner.
+              errorTileCallback: (tile, error, stackTrace) {
+                if (_tilesFailed) return;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) setState(() => _tilesFailed = true);
+                });
+              },
             ),
             MarkerLayer(
               markers: [
@@ -371,6 +381,40 @@ class _MapScreenState extends State<MapScreen> {
           ],
         ),
         _filterChips(),
+        // Offline banner: shown when map tiles fail to load.
+        if (_tilesFailed && !_offlineDismissed)
+          Positioned(
+            top: 60,
+            left: 12,
+            right: 12,
+            child: Material(
+              elevation: 3,
+              borderRadius: BorderRadius.circular(12),
+              color: Colors.orange.shade100,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                child: Row(
+                  children: [
+                    const Icon(Icons.wifi_off, size: 20),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Map tiles could not load. Check your internet '
+                        'connection. Water points saved on this device are '
+                        'still available.',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 18),
+                      tooltip: 'Dismiss',
+                      onPressed: () => setState(() => _offlineDismissed = true),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         // Recenter button (only exists while the map is on screen).
         Positioned(
           right: 16,
